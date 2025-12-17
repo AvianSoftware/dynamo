@@ -445,13 +445,52 @@ impl super::OAIPromptFormatter for DeepSeekV32Formatter {
         let messages_json =
             serde_json::to_value(&messages_value).context("Failed to convert messages to JSON")?;
 
-        let messages_array = messages_json
+        let mut messages_array = messages_json
             .as_array()
-            .context("Messages is not an array")?;
+            .context("Messages is not an array")?
+            .clone();
+
+        // Get tools from the request and inject them into the first system message
+        // This fixes the bug where tools passed via the OpenAI API tools field
+        // were not being included in the prompt
+        if let Some(tools_value) = req.tools() {
+            let tools_json = serde_json::to_value(&tools_value)
+                .context("Failed to convert tools to JSON")?;
+            
+            if let Some(tools_array) = tools_json.as_array() {
+                if !tools_array.is_empty() {
+                    // Find first system message and add tools to it, or create one
+                    let mut has_system = false;
+                    for msg in messages_array.iter_mut() {
+                        if let Some(role) = msg.get("role").and_then(|r| r.as_str()) {
+                            if role == "system" {
+                                // Add tools to existing system message if not already present
+                                if msg.get("tools").is_none() {
+                                    if let Some(obj) = msg.as_object_mut() {
+                                        obj.insert("tools".to_string(), tools_json.clone());
+                                    }
+                                }
+                                has_system = true;
+                                break;
+                            }
+                        }
+                    }
+                    // If no system message exists, create one with tools
+                    if !has_system {
+                        let system_msg = serde_json::json!({
+                            "role": "system",
+                            "content": "",
+                            "tools": tools_json
+                        });
+                        messages_array.insert(0, system_msg);
+                    }
+                }
+            }
+        }
 
         // Encode with native implementation
         encode_messages(
-            messages_array,
+            &messages_array,
             self.thinking_mode,
             true, // always add BOS token
         )

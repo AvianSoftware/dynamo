@@ -136,8 +136,9 @@ impl
 
         let prompt_token_ids = request.token_ids.clone();
 
-        // TODO: Consider updating default to true to match behavior of other frameworks
-        let skip_special_tokens = request.output_options.skip_special_tokens.unwrap_or(false);
+        // Default to true to match behavior of other LLM frameworks (vLLM, SGLang, etc.)
+        // Special tokens (EOS, BOS) should be stripped from output by default
+        let skip_special_tokens = request.output_options.skip_special_tokens.unwrap_or(true);
 
         // Extract include_stop_str_in_output from sampling_options (defaults to false)
         let include_stop_str_in_output = request
